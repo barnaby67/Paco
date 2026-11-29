@@ -5,7 +5,8 @@ import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothGattCharacteristic
 import android.bluetooth.BluetoothGattCharacteristic.PERMISSION_READ
-import android.bluetooth.BluetoothGattCharacteristic.PERMISSION_WRITE
+import android.bluetooth.BluetoothGattCharacteristic.PERMISSION_READ_ENCRYPTED
+import android.bluetooth.BluetoothGattCharacteristic.PERMISSION_WRITE_ENCRYPTED
 import android.bluetooth.BluetoothGattCharacteristic.PROPERTY_WRITE
 import android.bluetooth.BluetoothGattCharacteristic.PROPERTY_NOTIFY
 import android.bluetooth.BluetoothGattCharacteristic.PROPERTY_READ
@@ -23,6 +24,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelUuid
@@ -51,6 +53,7 @@ class KindleRemote(
     private var server: BluetoothGattServer? = null
     private lateinit var inputReport: BluetoothGattCharacteristic
     private val pendingServices = ArrayDeque<BluetoothGattService>()
+    private var servicesReady = false
     private var kindle: BluetoothDevice? = null
     private val prefs = context.getSharedPreferences("kindle", Context.MODE_PRIVATE)
     private var lastPress = 0L
@@ -78,7 +81,7 @@ class KindleRemote(
         }
         context.registerReceiver(bondReceiver, IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED))
         server = manager.openGattServer(context, callback)
-        pendingServices.addAll(listOf(deviceInfoService(), batteryService(), hidService()))
+        pendingServices.addAll(listOf(hidService(), deviceInfoService(), batteryService()))
         server!!.addService(pendingServices.removeFirst())
     }
 
@@ -100,12 +103,9 @@ class KindleRemote(
         kindle = device
         prefs.edit().putString("address", device.address).apply()
         onStatus("Connected to Kindle")
-        // The Kindle only subscribes to key presses over a paired, encrypted link.
-        // Android won't complete a pairing the Kindle starts without a prompt, so start it from here.
         log("Kindle is ${bondName(device.bondState)}")
-        if (device.bondState == BluetoothDevice.BOND_NONE) {
-            log("requesting pairing -> ${device.createBond()}")
-        }
+        // Keep the link up while the app runs.
+        server?.connect(device, false)
     }
 
     private fun result(code: Int) = if (code == 0) "ok" else "error $code"
@@ -134,11 +134,12 @@ class KindleRemote(
         lastPress = now
 
         // 8-byte keyboard report: modifiers, reserved, key1..key6
-        val down = byteArrayOf(0, 0, key, 0, 0, 0, 0, 0)
+        // [modifiers][reserved][key1..key6][consumer lo][consumer hi]
+        val down = ByteArray(REPORT_SIZE).also { it[2] = key }
         val r = s.notifyCharacteristicChanged(device, inputReport, false, down)
         log("send ${if (key == KEY_PAGE_DOWN) "PageDown" else "PageUp"} -> ${result(r)}")
         main.postDelayed({
-            val r2 = server?.notifyCharacteristicChanged(device, inputReport, false, ByteArray(8))
+            val r2 = server?.notifyCharacteristicChanged(device, inputReport, false, ByteArray(REPORT_SIZE))
             if (r2 != 0) log("release -> ${result(r2 ?: -1)}")
         }, 40)
     }
@@ -178,7 +179,10 @@ class KindleRemote(
                 return
             }
             val next = pendingServices.removeFirstOrNull()
-            if (next != null) server?.addService(next) else startAdvertising()
+            if (next != null) server?.addService(next) else {
+                servicesReady = true
+                startAdvertising()
+            }
         }
 
         override fun onNotificationSent(device: BluetoothDevice, status: Int) {
@@ -188,6 +192,14 @@ class KindleRemote(
         override fun onConnectionStateChange(device: BluetoothDevice, status: Int, newState: Int) {
             log("${if (newState == BluetoothProfile.STATE_CONNECTED) "connect" else "disconnect"} ${device.name ?: device.address}")
             if (newState == BluetoothProfile.STATE_CONNECTED) {
+                if (!servicesReady) {
+                    // A Kindle that connected before our services existed keeps its old setup and ignores
+                    // our reports. Drop the link so it reconnects and sets up again.
+                    log("dropping old link to ${device.name ?: device.address}")
+                    server?.connect(device, false)
+                    server?.cancelConnection(device)
+                    return
+                }
                 if (device.address == prefs.getString("address", null)) markKindle(device)
             } else if (device == kindle) {
                 kindle = null
@@ -235,58 +247,51 @@ class KindleRemote(
         }
     }
 
-    // GATT layout mirrors kindle-curie's ESP32 remote, which was verified against a real Kindle.
+    // GATT layout copied from Open-Kindle-Click-Android (github.com/zuyan9/Open-Kindle-Click-Android),
+    // an Android remote verified on a Paperwhite 12th gen and Scribe on firmware 5.20.1.
     private fun deviceInfoService() = BluetoothGattService(DIS_SERVICE, BluetoothGattService.SERVICE_TYPE_PRIMARY).apply {
-        // PnP ID: source USB-IF, VID 0x0171 (Amazon/Lab126), PID 0x0443, version 0x0100
-        addCharacteristic(readOnly(uuid16(0x2A50), byteArrayOf(0x02, 0x71, 0x01, 0x43, 0x04, 0x00, 0x01)))
-        addCharacteristic(readOnly(uuid16(0x2A26), "1.0.0".toByteArray()))           // Firmware revision
-        addCharacteristic(readOnly(uuid16(0x2A29), "Amazon".toByteArray()))          // Manufacturer
-        addCharacteristic(readOnly(uuid16(0x2A24), "Kindle Remote".toByteArray()))   // Model number
-        addCharacteristic(readOnly(uuid16(0x2A25), "KR000001".toByteArray()))        // Serial number
-        addCharacteristic(readOnly(uuid16(0x2A27), "1.0".toByteArray()))             // Hardware revision
-        addCharacteristic(readOnly(uuid16(0x2A28), "1.0.0".toByteArray()))           // Software revision
+        addCharacteristic(encryptedRead(uuid16(0x2A29), "Amazon".toByteArray()))          // Manufacturer
+        addCharacteristic(encryptedRead(uuid16(0x2A24), "Kindle Remote".toByteArray()))   // Model number
+        addCharacteristic(encryptedRead(uuid16(0x2A25), "KR000001".toByteArray()))        // Serial number
+        // PnP ID: source Bluetooth SIG, VID 0x0171 (Amazon), PID 0x0443 (Kindle Click), version 0x0100
+        addCharacteristic(readOnly(uuid16(0x2A50), byteArrayOf(0x01, 0x71, 0x01, 0x43, 0x04, 0x00, 0x01)))
+        addCharacteristic(readOnly(uuid16(0x2A26), Build.MODEL.take(20).toByteArray()))  // Shown as firmware version
     }
 
     private fun batteryService() = BluetoothGattService(BATTERY_SERVICE, BluetoothGattService.SERVICE_TYPE_PRIMARY).apply {
-        addCharacteristic(BluetoothGattCharacteristic(uuid16(0x2A19), PROPERTY_READ or PROPERTY_NOTIFY, PERMISSION_READ)
-            .apply { value = byteArrayOf(100); addDescriptor(cccd()) })
+        addCharacteristic(BluetoothGattCharacteristic(uuid16(0x2A19), PROPERTY_READ or PROPERTY_NOTIFY, PERMISSION_READ_ENCRYPTED).apply {
+            value = byteArrayOf(100)
+            addDescriptor(BluetoothGattDescriptor(CCCD, BluetoothGattDescriptor.PERMISSION_READ or BluetoothGattDescriptor.PERMISSION_WRITE)
+                .apply { value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE })
+        })
     }
 
     private fun hidService() = BluetoothGattService(HID_SERVICE, BluetoothGattService.SERVICE_TYPE_PRIMARY).apply {
-        // HID Information: bcdHID 1.11, country 0, flags = normally connectable
-        addCharacteristic(readOnly(uuid16(0x2A4A), byteArrayOf(0x11, 0x01, 0x00, 0x02)))
-        addCharacteristic(readOnly(uuid16(0x2A4B), REPORT_MAP).apply {
-            // External Report Reference: the battery level characteristic
-            addDescriptor(BluetoothGattDescriptor(uuid16(0x2907), BluetoothGattDescriptor.PERMISSION_READ)
-                .apply { value = byteArrayOf(0x19, 0x2A) })
-        })
-        addCharacteristic(BluetoothGattCharacteristic(uuid16(0x2A4C), PROPERTY_WRITE_NO_RESPONSE, PERMISSION_WRITE)
-            .apply { value = byteArrayOf(0) })
+        // HID Information: bcdHID 1.11, country 0, flags = remote wake + normally connectable
+        addCharacteristic(encryptedRead(uuid16(0x2A4A), byteArrayOf(0x11, 0x01, 0x00, 0x03)))
+        addCharacteristic(encryptedRead(uuid16(0x2A4B), REPORT_MAP))
         addCharacteristic(BluetoothGattCharacteristic(
-            uuid16(0x2A4E), PROPERTY_READ or PROPERTY_WRITE_NO_RESPONSE, PERMISSION_READ or PERMISSION_WRITE
+            uuid16(0x2A4E), PROPERTY_READ or PROPERTY_WRITE_NO_RESPONSE, PERMISSION_READ_ENCRYPTED or PERMISSION_WRITE_ENCRYPTED
         ).apply { value = byteArrayOf(1) }) // Report protocol mode
+        addCharacteristic(BluetoothGattCharacteristic(uuid16(0x2A4C), PROPERTY_WRITE_NO_RESPONSE, PERMISSION_WRITE_ENCRYPTED))
 
-        inputReport = report(1, 1, PROPERTY_READ or PROPERTY_NOTIFY, ByteArray(8)).apply { addDescriptor(cccd()) }
-        addCharacteristic(inputReport)
-        // Keyboard LED output report
-        addCharacteristic(report(1, 2, PROPERTY_READ or PROPERTY_WRITE or PROPERTY_WRITE_NO_RESPONSE, byteArrayOf(0)))
-        // Consumer control input report
-        addCharacteristic(report(2, 1, PROPERTY_READ or PROPERTY_NOTIFY, ByteArray(2)).apply { addDescriptor(cccd()) })
-    }
-
-    private fun report(id: Int, type: Int, props: Int, initial: ByteArray) =
-        BluetoothGattCharacteristic(uuid16(0x2A4D), props, PERMISSION_READ or PERMISSION_WRITE).apply {
-            value = initial
-            addDescriptor(BluetoothGattDescriptor(uuid16(0x2908), BluetoothGattDescriptor.PERMISSION_READ)
-                .apply { value = byteArrayOf(id.toByte(), type.toByte()) })
+        inputReport = BluetoothGattCharacteristic(
+            uuid16(0x2A4D), PROPERTY_NOTIFY or PROPERTY_READ or PROPERTY_WRITE, PERMISSION_READ_ENCRYPTED or PERMISSION_WRITE_ENCRYPTED
+        ).apply {
+            value = ByteArray(REPORT_SIZE)
+            addDescriptor(BluetoothGattDescriptor(CCCD, ENCRYPTED_DESCRIPTOR)
+                .apply { value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE })
+            // Report Reference: report ID 1, input
+            addDescriptor(BluetoothGattDescriptor(uuid16(0x2908), ENCRYPTED_DESCRIPTOR).apply { value = byteArrayOf(1, 1) })
         }
+        addCharacteristic(inputReport)
+    }
 
     private fun readOnly(uuid: UUID, v: ByteArray) =
         BluetoothGattCharacteristic(uuid, PROPERTY_READ, PERMISSION_READ).apply { value = v }
 
-    private fun cccd() = BluetoothGattDescriptor(
-        CCCD, BluetoothGattDescriptor.PERMISSION_READ or BluetoothGattDescriptor.PERMISSION_WRITE
-    ).apply { value = byteArrayOf(0, 0) }
+    private fun encryptedRead(uuid: UUID, v: ByteArray) =
+        BluetoothGattCharacteristic(uuid, PROPERTY_READ, PERMISSION_READ_ENCRYPTED).apply { value = v }
 
     companion object {
         private const val VENDOR_ID = 0x0171
@@ -301,19 +306,18 @@ class KindleRemote(
         private val BATTERY_SERVICE = uuid16(0x180F)
         private val CCCD = uuid16(0x2902)
 
-        // Keyboard (report ID 1, with LED output) + consumer control (report ID 2), 92 bytes
+        private const val REPORT_SIZE = 10
+        private val ENCRYPTED_DESCRIPTOR =
+            BluetoothGattDescriptor.PERMISSION_READ_ENCRYPTED or BluetoothGattDescriptor.PERMISSION_WRITE_ENCRYPTED
+
+        // One application collection with report ID 1: keyboard (modifiers, reserved, 6 keys) then a 16-bit
+        // consumer usage. The Kindle needs keyboard and consumer usages in the same collection.
         private val REPORT_MAP = intArrayOf(
             0x05, 0x01, 0x09, 0x06, 0xA1, 0x01, 0x85, 0x01,
             0x05, 0x07, 0x19, 0xE0, 0x29, 0xE7, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x08, 0x81, 0x02,
             0x95, 0x01, 0x75, 0x08, 0x81, 0x01,
-            0x95, 0x05, 0x75, 0x01, 0x05, 0x08, 0x19, 0x01, 0x29, 0x05, 0x91, 0x02,
-            0x95, 0x01, 0x75, 0x03, 0x91, 0x01,
-            0x95, 0x06, 0x75, 0x08, 0x15, 0x00, 0x26, 0xFF, 0x00,
-            0x05, 0x07, 0x19, 0x00, 0x2A, 0xFF, 0x00, 0x81, 0x00,
-            0xC0,
-            0x05, 0x0C, 0x09, 0x01, 0xA1, 0x01, 0x85, 0x02,
-            0x15, 0x00, 0x26, 0xFF, 0x03, 0x19, 0x00, 0x2A, 0xFF, 0x03,
-            0x75, 0x10, 0x95, 0x01, 0x81, 0x00,
+            0x95, 0x06, 0x75, 0x08, 0x15, 0x00, 0x25, 0x65, 0x05, 0x07, 0x19, 0x00, 0x29, 0x65, 0x81, 0x00,
+            0x05, 0x0C, 0x95, 0x01, 0x75, 0x10, 0x15, 0x00, 0x26, 0xFF, 0x03, 0x19, 0x00, 0x2A, 0xFF, 0x03, 0x81, 0x00,
             0xC0
         ).map { it.toByte() }.toByteArray()
     }
