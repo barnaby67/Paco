@@ -16,13 +16,17 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
-import android.widget.Button
+import android.content.res.ColorStateList
+import android.widget.ImageView
 import android.widget.TextView
 
 class MainActivity : Activity() {
 
     private lateinit var statusText: TextView
-    private lateinit var toggle: Button
+    private lateinit var toggle: TextView
+    private lateinit var headline: TextView
+    private lateinit var dot: View
+    private lateinit var book: ImageView
     private lateinit var darkOverlay: View
     private val handler = Handler(Looper.getMainLooper())
     private val goDark = Runnable { setDark(true) }
@@ -58,8 +62,11 @@ class MainActivity : Activity() {
 
         statusText = findViewById(R.id.status)
         toggle = findViewById(R.id.toggle)
-        findViewById<Button>(R.id.prev).setOnClickListener { RemoteService.previousPage() }
-        findViewById<Button>(R.id.next).setOnClickListener { RemoteService.nextPage() }
+        headline = findViewById(R.id.headline)
+        dot = findViewById(R.id.dot)
+        book = findViewById(R.id.book)
+        findViewById<View>(R.id.prev).setOnClickListener { RemoteService.previousPage() }
+        findViewById<View>(R.id.next).setOnClickListener { RemoteService.nextPage() }
         toggle.setOnClickListener {
             if (RemoteService.instance != null) {
                 stopService(Intent(this, RemoteService::class.java))
@@ -74,12 +81,14 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         RemoteService.statusListener = { s -> runOnUiThread { show(s) } }
+        RemoteService.turnListener = { forward -> runOnUiThread { nudgeBook(forward) } }
         show(RemoteService.status)
         restartDarkTimer()
     }
 
     override fun onPause() {
         RemoteService.statusListener = null
+        RemoteService.turnListener = null
         handler.removeCallbacks(goDark)
         super.onPause()
     }
@@ -141,8 +150,31 @@ class MainActivity : Activity() {
     }
 
     private fun show(s: String) {
-        statusText.text = s
-        toggle.text = if (RemoteService.instance != null) "Stop" else "Start"
+        val running = RemoteService.instance != null
+        val connected = RemoteService.connected
+        toggle.text = if (running) "Stop" else "Start"
+        headline.text = when {
+            connected -> "Connected"
+            running -> "Waiting for Kindle"
+            else -> "Not running"
+        }
+        statusText.text = when {
+            connected -> "Ready to turn pages"
+            running -> s
+            else -> "Tap Start, then pair from your Kindle under Settings → Bluetooth"
+        }
+        val color = getColor(if (connected) R.color.green else if (running) R.color.amber else R.color.muted)
+        dot.backgroundTintList = ColorStateList.valueOf(color)
+    }
+
+    // Small slide of the book icon so you can see a page turn happened.
+    private fun nudgeBook(forward: Boolean) {
+        val dx = if (forward) 24f else -24f
+        book.animate().cancel()
+        book.translationX = 0f
+        book.animate().translationX(dx).setDuration(90).withEndAction {
+            book.animate().translationX(0f).setDuration(160).start()
+        }.start()
     }
 
     private fun hasPermissions() = permissions.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }

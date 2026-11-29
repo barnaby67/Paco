@@ -23,6 +23,6 @@ You can also build it yourself with `./gradlew assembleDebug`, which needs the A
 1. Open the app and tap **Start**. Grant the Bluetooth and notification permissions.
 2. On the Kindle, go to **Settings → Bluetooth** (on some firmware it is under **Bluetooth & Wireless**) and tap **Pair new device**. Pick the phone from the list. It shows up under the phone's Bluetooth name.
 3. Accept the pairing prompt on the phone if one appears.
-4. Use the volume buttons, or the on-screen buttons, to turn pages.
+4. Use the volume buttons, the on-screen buttons, or a gentle shake (next page only) to turn pages.
 
 The app keeps running in the background with a notification, and it has a Stop action. While the app is on screen it keeps the display awake, and the volume keys always work. When it is in the background or the phone is locked, it catches the volume keys through a media session. That is best effort, and it may not work with the screen off.

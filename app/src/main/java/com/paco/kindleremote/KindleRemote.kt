@@ -65,6 +65,8 @@ class KindleRemote(private val context: Context, private val onStatus: (String) 
         kindle = null
     }
 
+    val isConnected get() = kindle != null && notificationsOn
+
     fun nextPage() = press(KEY_PAGE_DOWN)
     fun previousPage() = press(KEY_PAGE_UP)
 

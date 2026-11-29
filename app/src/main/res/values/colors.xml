@@ -1,0 +1,11 @@
+<resources>
+    <color name="ink">#14110F</color>
+    <color name="surface">#201C19</color>
+    <color name="surface_line">#2E2925</color>
+    <color name="paper">#F3ECE1</color>
+    <color name="muted">#9C948A</color>
+    <color name="amber">#E9B467</color>
+    <color name="amber_dark">#2A1E0E</color>
+    <color name="green">#7CC98F</color>
+    <color name="red">#E07A6B</color>
+</resources>
