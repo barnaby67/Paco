@@ -108,9 +108,10 @@ class MainActivity : Activity() {
         return super.dispatchTouchEvent(ev)
     }
 
+    // Only dim once the Kindle is connected, so pairing isn't interrupted.
     private fun restartDarkTimer() {
         handler.removeCallbacks(goDark)
-        handler.postDelayed(goDark, 3000)
+        if (RemoteService.connected) handler.postDelayed(goDark, 10_000)
     }
 
     // Black overlay at minimum backlight. The app stays in the foreground, so the volume keys keep working.
@@ -163,6 +164,7 @@ class MainActivity : Activity() {
             running -> s
             else -> "Tap Start, then pair from your Kindle under Settings → Bluetooth"
         }
+        if (!dark) restartDarkTimer()
         val color = getColor(if (connected) R.color.green else if (running) R.color.amber else R.color.muted)
         dot.backgroundTintList = ColorStateList.valueOf(color)
     }

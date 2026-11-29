@@ -45,7 +45,7 @@ class KindleRemote(private val context: Context, private val onStatus: (String) 
     private lateinit var inputReport: BluetoothGattCharacteristic
     private val pendingServices = ArrayDeque<BluetoothGattService>()
     private var kindle: BluetoothDevice? = null
-    private var notificationsOn = false
+    private val prefs = context.getSharedPreferences("kindle", Context.MODE_PRIVATE)
     private var lastPress = 0L
 
     fun start() {
@@ -65,7 +65,20 @@ class KindleRemote(private val context: Context, private val onStatus: (String) 
         kindle = null
     }
 
-    val isConnected get() = kindle != null && notificationsOn
+    val isConnected get() = kindle != null
+
+    // Other Bluetooth devices (watch, earbuds) also connect to the phone's GATT server.
+    // A device counts as the Kindle once it uses our remote's services; its address is
+    // remembered so it's recognised straight away when it reconnects.
+    private fun markKindle(device: BluetoothDevice) {
+        if (kindle == device) return
+        kindle = device
+        prefs.edit().putString("address", device.address).apply()
+        onStatus("Connected to Kindle")
+    }
+
+    private fun isOurs(c: BluetoothGattCharacteristic) =
+        c.service.uuid == HID_SERVICE || c.service.uuid == DIS_SERVICE
 
     fun nextPage() = press(KEY_PAGE_DOWN)
     fun previousPage() = press(KEY_PAGE_UP)
@@ -73,7 +86,7 @@ class KindleRemote(private val context: Context, private val onStatus: (String) 
     private fun press(key: Byte) {
         val device = kindle
         val s = server
-        if (device == null || s == null || !notificationsOn) {
+        if (device == null || s == null) {
             onStatus("Not connected to Kindle")
             return
         }
@@ -129,11 +142,9 @@ class KindleRemote(private val context: Context, private val onStatus: (String) 
 
         override fun onConnectionStateChange(device: BluetoothDevice, status: Int, newState: Int) {
             if (newState == BluetoothProfile.STATE_CONNECTED) {
-                kindle = device
-                onStatus("Connecting to ${device.name ?: device.address}…")
+                if (device.address == prefs.getString("address", null)) markKindle(device)
             } else if (device == kindle) {
                 kindle = null
-                notificationsOn = false
                 onStatus("Kindle disconnected. Waiting for it to reconnect…")
             }
         }
@@ -141,6 +152,7 @@ class KindleRemote(private val context: Context, private val onStatus: (String) 
         override fun onCharacteristicReadRequest(
             device: BluetoothDevice, requestId: Int, offset: Int, characteristic: BluetoothGattCharacteristic
         ) {
+            if (isOurs(characteristic)) markKindle(device)
             val value = characteristic.value ?: ByteArray(0)
             val chunk = if (offset < value.size) value.copyOfRange(offset, value.size) else ByteArray(0)
             server?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, offset, chunk)
@@ -151,6 +163,7 @@ class KindleRemote(private val context: Context, private val onStatus: (String) 
             preparedWrite: Boolean, responseNeeded: Boolean, offset: Int, value: ByteArray
         ) {
             characteristic.value = value
+            if (isOurs(characteristic)) markKindle(device)
             if (responseNeeded) server?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, 0, null)
         }
 
@@ -167,13 +180,7 @@ class KindleRemote(private val context: Context, private val onStatus: (String) 
             preparedWrite: Boolean, responseNeeded: Boolean, offset: Int, value: ByteArray
         ) {
             descriptor.value = value
-            if (descriptor.uuid == CCCD && descriptor.characteristic == inputReport) {
-                notificationsOn = value.isNotEmpty() && (value[0].toInt() and 1) == 1
-                if (notificationsOn) {
-                    kindle = device
-                    onStatus("Connected to Kindle. Volume down = next page, volume up = previous page")
-                }
-            }
+            if (isOurs(descriptor.characteristic)) markKindle(device)
             if (responseNeeded) server?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, 0, null)
         }
     }
