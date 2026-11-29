@@ -42,7 +42,7 @@ class RemoteService : Service(), SensorEventListener {
         instance = this
         startForeground(1, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
 
-        remote = KindleRemote(this) { setStatus(it) }
+        remote = KindleRemote(this, { setStatus(it) }, { addLog(it) })
         remote.start()
 
         session = MediaSession(this, "KindleRemote").apply {
@@ -133,6 +133,19 @@ class RemoteService : Service(), SensorEventListener {
             private set
         var statusListener: ((String) -> Unit)? = null
         var turnListener: ((Boolean) -> Unit)? = null
+        var logListener: ((String) -> Unit)? = null
+        private val logLines = ArrayDeque<String>()
+        val log get() = synchronized(logLines) { logLines.joinToString("\n") }
+
+        // Recent Bluetooth events, shown in the app when you tap the card.
+        private fun addLog(line: String) {
+            val time = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
+            synchronized(logLines) {
+                logLines.addLast("$time  $line")
+                while (logLines.size > 40) logLines.removeFirst()
+            }
+            logListener?.invoke(log)
+        }
         val connected get() = instance?.remote?.isConnected == true
 
         private const val SHAKE_THRESHOLD = 5f // m/s², enough for a gentle wrist flick

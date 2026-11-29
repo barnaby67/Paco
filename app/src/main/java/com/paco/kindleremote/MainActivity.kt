@@ -65,6 +65,10 @@ class MainActivity : Activity() {
         headline = findViewById(R.id.headline)
         dot = findViewById(R.id.dot)
         book = findViewById(R.id.book)
+        val logScroll = findViewById<View>(R.id.logScroll)
+        findViewById<View>(R.id.card).setOnClickListener {
+            logScroll.visibility = if (logScroll.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        }
         findViewById<View>(R.id.prev).setOnClickListener { RemoteService.previousPage() }
         findViewById<View>(R.id.next).setOnClickListener { RemoteService.nextPage() }
         toggle.setOnClickListener {
@@ -82,6 +86,9 @@ class MainActivity : Activity() {
         super.onResume()
         RemoteService.statusListener = { s -> runOnUiThread { show(s) } }
         RemoteService.turnListener = { forward -> runOnUiThread { nudgeBook(forward) } }
+        val logView = findViewById<TextView>(R.id.log)
+        logView.text = RemoteService.log
+        RemoteService.logListener = { text -> runOnUiThread { logView.text = text } }
         show(RemoteService.status)
         restartDarkTimer()
     }
@@ -89,6 +96,7 @@ class MainActivity : Activity() {
     override fun onPause() {
         RemoteService.statusListener = null
         RemoteService.turnListener = null
+        RemoteService.logListener = null
         handler.removeCallbacks(goDark)
         super.onPause()
     }

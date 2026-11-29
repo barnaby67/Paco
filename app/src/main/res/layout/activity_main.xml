@@ -43,8 +43,9 @@
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- Connection card -->
+        <!-- Connection card (tap to show the Bluetooth event log) -->
         <LinearLayout
+            android:id="@+id/card"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
@@ -105,6 +106,24 @@
                 android:textSize="13sp"
                 android:lineSpacingMultiplier="1.5"
                 android:letterSpacing="0.04" />
+
+            <ScrollView
+                android:id="@+id/logScroll"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:layout_marginTop="20dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/log"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="monospace"
+                    android:textColor="@color/muted"
+                    android:textIsSelectable="true"
+                    android:textSize="11sp" />
+            </ScrollView>
         </LinearLayout>
 
         <!-- Page buttons -->
