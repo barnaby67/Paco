@@ -192,7 +192,7 @@ class KindleRemote(
         override fun onConnectionStateChange(device: BluetoothDevice, status: Int, newState: Int) {
             log("${if (newState == BluetoothProfile.STATE_CONNECTED) "connect" else "disconnect"} ${device.name ?: device.address}")
             if (newState == BluetoothProfile.STATE_CONNECTED) {
-                if (!servicesReady) {
+                if (!servicesReady && device.address == prefs.getString("address", null)) {
                     // A Kindle that connected before our services existed keeps its old setup and ignores
                     // our reports. Drop the link so it reconnects and sets up again.
                     log("dropping old link to ${device.name ?: device.address}")
