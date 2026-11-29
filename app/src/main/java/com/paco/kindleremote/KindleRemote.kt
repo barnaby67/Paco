@@ -19,7 +19,10 @@ import android.bluetooth.BluetoothProfile
 import android.bluetooth.le.AdvertiseCallback
 import android.bluetooth.le.AdvertiseData
 import android.bluetooth.le.AdvertiseSettings
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelUuid
@@ -52,17 +55,35 @@ class KindleRemote(
     private val prefs = context.getSharedPreferences("kindle", Context.MODE_PRIVATE)
     private var lastPress = 0L
 
+    // Logs pairing progress so a stuck pairing is visible in the event log.
+    private val bondReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, intent: Intent) {
+            val device = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java) ?: return
+            val state = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, -1)
+            log("pairing ${device.name ?: device.address}: ${bondName(state)}")
+        }
+    }
+
+    private fun bondName(state: Int) = when (state) {
+        BluetoothDevice.BOND_BONDED -> "paired"
+        BluetoothDevice.BOND_BONDING -> "pairing…"
+        BluetoothDevice.BOND_NONE -> "not paired"
+        else -> "unknown"
+    }
+
     fun start() {
         if (adapter == null || !adapter.isEnabled) {
             onStatus("Bluetooth is off")
             return
         }
+        context.registerReceiver(bondReceiver, IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED))
         server = manager.openGattServer(context, callback)
         pendingServices.addAll(listOf(deviceInfoService(), batteryService(), hidService()))
         server!!.addService(pendingServices.removeFirst())
     }
 
     fun stop() {
+        runCatching { context.unregisterReceiver(bondReceiver) }
         adapter?.bluetoothLeAdvertiser?.stopAdvertising(advertiseCallback)
         server?.close()
         server = null
@@ -79,6 +100,12 @@ class KindleRemote(
         kindle = device
         prefs.edit().putString("address", device.address).apply()
         onStatus("Connected to Kindle")
+        // The Kindle only subscribes to key presses over a paired, encrypted link.
+        // Android won't complete a pairing the Kindle starts without a prompt, so start it from here.
+        log("Kindle is ${bondName(device.bondState)}")
+        if (device.bondState == BluetoothDevice.BOND_NONE) {
+            log("requesting pairing -> ${device.createBond()}")
+        }
     }
 
     private fun result(code: Int) = if (code == 0) "ok" else "error $code"
@@ -191,6 +218,7 @@ class KindleRemote(
         override fun onDescriptorReadRequest(
             device: BluetoothDevice, requestId: Int, offset: Int, descriptor: BluetoothGattDescriptor
         ) {
+            if (offset == 0) log("read ${descriptor.uuid.toString().substring(4, 8).uppercase()} of ${name(descriptor.characteristic)}")
             val value = descriptor.value ?: ByteArray(0)
             val chunk = if (offset < value.size) value.copyOfRange(offset, value.size) else ByteArray(0)
             server?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, offset, chunk)
