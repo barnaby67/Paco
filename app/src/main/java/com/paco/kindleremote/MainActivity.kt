@@ -168,7 +168,7 @@ class MainActivity : Activity() {
             else -> "Not running"
         }
         statusText.text = when {
-            connected -> "Ready to turn pages"
+            connected -> if (s == "Connected") "Ready to turn pages" else s
             running -> s
             else -> "Tap Start, then pair from your Kindle under Settings → Bluetooth"
         }

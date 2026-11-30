@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.bluetooth.BluetoothProfile
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.drawable.Icon
@@ -18,6 +19,7 @@ import android.media.session.PlaybackState
 import android.os.IBinder
 import android.os.VibrationEffect
 import android.os.Vibrator
+import jp.kshoji.blehid.KindleClickPeripheral
 import kotlin.math.abs
 
 /**
@@ -27,7 +29,8 @@ import kotlin.math.abs
  */
 class RemoteService : Service(), SensorEventListener {
 
-    private lateinit var remote: KindleRemote
+    // Bluetooth side: Open-Kindle-Click-Android's Kindle Click peripheral (Apache-2.0), in jp.kshoji.blehid.
+    private var remote: KindleClickPeripheral? = null
     private lateinit var session: MediaSession
     private lateinit var sensors: SensorManager
 
@@ -42,8 +45,25 @@ class RemoteService : Service(), SensorEventListener {
         instance = this
         startForeground(1, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
 
-        remote = KindleRemote(this, { setStatus(it) }, { addLog(it) })
-        remote.start()
+        try {
+            remote = KindleClickPeripheral(this).apply {
+                setDeviceName("Page Turner")
+                setConnectionStateCallback { state ->
+                    val name = state.device.name ?: state.device.address
+                    val up = state.newState == BluetoothProfile.STATE_CONNECTED
+                    addLog("${if (up) "connect" else "disconnect"} $name")
+                    updateStatus()
+                }
+                setSubscriptionCallback { device ->
+                    addLog("subscribed: ${device.name ?: device.address}")
+                    updateStatus()
+                }
+                startAdvertising()
+            }
+            setStatus(WAITING)
+        } catch (e: UnsupportedOperationException) {
+            setStatus("Bluetooth is off or this phone can't act as a Bluetooth remote")
+        }
 
         session = MediaSession(this, "KindleRemote").apply {
             setPlaybackToRemote(object : VolumeProvider(VOLUME_CONTROL_RELATIVE, 100, 50) {
@@ -62,9 +82,27 @@ class RemoteService : Service(), SensorEventListener {
         if (accel != null) sensors.registerListener(this, accel, SensorManager.SENSOR_DELAY_GAME)
     }
 
+    private fun updateStatus() {
+        val r = remote ?: return
+        val handles = r.gattHandles
+        setStatus(when {
+            // A Kindle stores these positions in 8 bits; Android raises them each time the remote restarts.
+            handles != null && (handles[0] > 0xFF || handles[1] > 0xFF) ->
+                "The phone placed the remote where a Kindle can't use it. Turn the phone's Bluetooth off and on, then tap Start."
+            r.isConnected -> "Connected"
+            r.hasStaleLink() -> "The Kindle is holding an old connection. Turn the Kindle's Bluetooth off and on."
+            else -> WAITING
+        })
+    }
+
     private fun turn(forward: Boolean) {
-        if (forward) remote.nextPage() else remote.previousPage()
-        if (!remote.isConnected) return
+        val r = remote
+        if (r == null || !r.isConnected) {
+            setStatus("Not connected to Kindle")
+            return
+        }
+        if (forward) r.pageNext() else r.pagePrevious()
+        addLog(if (forward) "next page" else "previous page")
         getSystemService(Vibrator::class.java)
             .vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK))
         turnListener?.invoke(forward)
@@ -100,7 +138,7 @@ class RemoteService : Service(), SensorEventListener {
     override fun onDestroy() {
         sensors.unregisterListener(this)
         session.release()
-        remote.stop()
+        remote?.stopAdvertising()
         instance = null
         setStatus("Stopped")
         super.onDestroy()
@@ -147,6 +185,7 @@ class RemoteService : Service(), SensorEventListener {
             logListener?.invoke(log)
         }
         val connected get() = instance?.remote?.isConnected == true
+        private const val WAITING = "Waiting for Kindle. On the Kindle: Settings → Bluetooth → Pair new device"
 
         private const val SHAKE_THRESHOLD = 5f // m/s², enough for a gentle wrist flick
 

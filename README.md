@@ -10,7 +10,7 @@ Kindle firmware ignores ordinary Bluetooth keyboards and page turners. It only a
 - The Device Information service reports PnP ID `02 71 01 43 04 00 01`.
 - The HID service exposes a standard keyboard report. Page Down (`0x4E`) means next and Page Up (`0x4B`) means previous.
 
-The protocol was reverse-engineered by [kindle-curie](https://github.com/tsuuraifluens/kindle-curie), which verified it on an ESP32 talking to a Paperwhite 12th gen on firmware 5.20.1.
+The Bluetooth layer (`app/src/main/java/jp/kshoji/blehid/`) is taken from [Open-Kindle-Click-Android](https://github.com/zuyan9/Open-Kindle-Click-Android), Apache License 2.0 (see the `LICENSE` file in that folder), which was verified on a Paperwhite 12th gen and a Scribe. Background on the protocol comes from [Open-Kindle-Click-nRF52840](https://github.com/zuyan9/Open-Kindle-Click-nRF52840) and [kindle-curie](https://github.com/tsuuraifluens/kindle-curie), which verified it on an ESP32 talking to a Paperwhite 12th gen on firmware 5.20.1.
 
 ## Install
 
