@@ -116,7 +116,7 @@ class RemoteService : Service(), SensorEventListener {
         if (abs(a) < SHAKE_THRESHOLD) return
 
         val now = System.currentTimeMillis()
-        val reversed = axis == lastPeakAxis && a * lastPeakSign < 0 && now - lastPeakTime < 500
+        val reversed = axis == lastPeakAxis && a * lastPeakSign < 0 && now - lastPeakTime < 600
         if (reversed && now - lastShake > 1000) {
             lastShake = now
             lastPeakAxis = -1
@@ -187,7 +187,7 @@ class RemoteService : Service(), SensorEventListener {
         val connected get() = instance?.remote?.isConnected == true
         private const val WAITING = "Waiting for Kindle. On the Kindle: Settings → Bluetooth → Pair new device"
 
-        private const val SHAKE_THRESHOLD = 5f // m/s², enough for a gentle wrist flick
+        private const val SHAKE_THRESHOLD = 2.5f // m/s², a light wrist flick
 
         fun nextPage() = instance?.turn(true)
         fun previousPage() = instance?.turn(false)
