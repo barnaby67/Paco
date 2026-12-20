@@ -49,7 +49,7 @@ class WatchActivity : ComponentActivity() {
         if (hasPermissions()) start() else requestPermissions(permissions, 1)
     }
 
-    override fun onRequestPermissionsResult(requestCode: Int, perms: Array<out String>, results: IntArray) {
+    override fun onRequestPermissionsResult(requestCode: Int, perms: Array<String>, results: IntArray) {
         super.onRequestPermissionsResult(requestCode, perms, results)
         if (hasPermissions()) start() else show("Bluetooth permission is needed")
     }
