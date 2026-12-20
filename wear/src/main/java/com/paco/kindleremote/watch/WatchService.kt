@@ -27,9 +27,13 @@ class WatchService : Service() {
                 setDeviceName("Page Turner Watch")
                 setConnectionStateCallback { updateStatus() }
                 setSubscriptionCallback { updateStatus() }
+                setAdvertiseStateCallback { failure ->
+                    if (failure == null) updateStatus() else setStatus("Watch can't broadcast to the Kindle ($failure)")
+                }
                 startAdvertising()
             }
-            setStatus(WAITING)
+            // Stays on this until the watch is actually visible to the Kindle.
+            setStatus("Starting Bluetooth…")
         } catch (e: UnsupportedOperationException) {
             setStatus("Bluetooth is off, or this watch can't act as a remote")
         }

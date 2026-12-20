@@ -829,6 +829,17 @@ public abstract class HidPeripheral {
         });
     }
 
+    /** Reports whether advertising started (null) or why it failed. Added for Page Turner. */
+    public interface AdvertiseStateCallback {
+        void onAdvertiseState(@Nullable String failure);
+    }
+
+    private volatile AdvertiseStateCallback advertiseStateCallback;
+
+    public final void setAdvertiseStateCallback(@Nullable final AdvertiseStateCallback callback) {
+        advertiseStateCallback = callback;
+    }
+
     /**
      * Callback for BLE advertising
      */
@@ -836,6 +847,8 @@ public abstract class HidPeripheral {
         @Override
         public void onStartSuccess(final AdvertiseSettings settingsInEffect) {
             Log.d(TAG, "Advertising started: " + settingsInEffect);
+            final AdvertiseStateCallback callback = advertiseStateCallback;
+            if (callback != null) callback.onAdvertiseState(null);
         }
 
         @Override
@@ -862,6 +875,11 @@ public abstract class HidPeripheral {
                     break;
             }
             Log.e(TAG, "Advertising failed: " + reason);
+            final AdvertiseStateCallback callback = advertiseStateCallback;
+            if (callback != null && errorCode != ADVERTISE_FAILED_ALREADY_STARTED
+                    && !(errorCode == ADVERTISE_FAILED_DATA_TOO_LARGE && !useReducedAdvertiseData)) {
+                callback.onAdvertiseState(reason);
+            }
 
             if (!advertisingRequested) {
                 return;
