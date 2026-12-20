@@ -260,7 +260,10 @@ public abstract class HidPeripheral {
     private BluetoothGattService gattServiceBeingAdded;
     private volatile boolean gattServicesReady;
     private boolean advertisingRequested;
-    private boolean useReducedAdvertiseData;
+    // 0: name in ADV; 1: name in scan response; 2: name alone in scan response; 3: no name.
+    // Long Bluetooth names (e.g. "Galaxy Watch6 Classic (XXXX)") need the later steps.
+    private int advertiseReduction;
+    private static final int MAX_ADVERTISE_REDUCTION = 3;
 
     /**
      * Connection state reported to client code (from PR #10).
@@ -744,7 +747,7 @@ public abstract class HidPeripheral {
             @Override
             public void run() {
                 advertisingRequested = true;
-                useReducedAdvertiseData = false;
+                advertiseReduction = 0;
                 if (!gattServicesReady) {
                     Log.d(TAG, "startAdvertising deferred until GATT services are ready.");
                     return;
@@ -777,22 +780,18 @@ public abstract class HidPeripheral {
                 .addServiceUuid(new ParcelUuid(SERVICE_BLE_HID));
         addAdvertiseData(advertiseDataBuilder);
 
-        final Builder scanResultBuilder = new Builder()
-                .addServiceUuid(new ParcelUuid(SERVICE_BATTERY));
-
-        if (useReducedAdvertiseData) {
-            // Device name often makes ADV exceed the limit; move it to scan response
-            advertiseDataBuilder.setIncludeDeviceName(false);
-            scanResultBuilder.setIncludeDeviceName(true);
-        } else {
-            advertiseDataBuilder.setIncludeDeviceName(true);
-            scanResultBuilder.setIncludeDeviceName(false);
+        final Builder scanResultBuilder = new Builder();
+        if (advertiseReduction < 2) {
+            scanResultBuilder.addServiceUuid(new ParcelUuid(SERVICE_BATTERY));
         }
+        // Device name often makes ADV exceed the limit; move it to scan response, then drop it
+        advertiseDataBuilder.setIncludeDeviceName(advertiseReduction == 0);
+        scanResultBuilder.setIncludeDeviceName(advertiseReduction == 1 || advertiseReduction == 2);
 
         final AdvertiseData advertiseData = advertiseDataBuilder.build();
         final AdvertiseData scanResult = scanResultBuilder.build();
 
-        Log.d(TAG, "startAdvertising reduced=" + useReducedAdvertiseData
+        Log.d(TAG, "startAdvertising reduction=" + advertiseReduction
                 + ", advertiseData: " + advertiseData + ", scanResult: " + scanResult);
         bluetoothLeAdvertiser.startAdvertising(advertiseSettings, advertiseData, scanResult, advertiseCallback);
     }
@@ -877,7 +876,7 @@ public abstract class HidPeripheral {
             Log.e(TAG, "Advertising failed: " + reason);
             final AdvertiseStateCallback callback = advertiseStateCallback;
             if (callback != null && errorCode != ADVERTISE_FAILED_ALREADY_STARTED
-                    && !(errorCode == ADVERTISE_FAILED_DATA_TOO_LARGE && !useReducedAdvertiseData)) {
+                    && !(errorCode == ADVERTISE_FAILED_DATA_TOO_LARGE && advertiseReduction < MAX_ADVERTISE_REDUCTION)) {
                 callback.onAdvertiseState(reason);
             }
 
@@ -889,8 +888,8 @@ public abstract class HidPeripheral {
                 return;
             }
 
-            if (errorCode == ADVERTISE_FAILED_DATA_TOO_LARGE && !useReducedAdvertiseData) {
-                useReducedAdvertiseData = true;
+            if (errorCode == ADVERTISE_FAILED_DATA_TOO_LARGE && advertiseReduction < MAX_ADVERTISE_REDUCTION) {
+                advertiseReduction++;
                 handler.post(new Runnable() {
                     @Override
                     public void run() {
