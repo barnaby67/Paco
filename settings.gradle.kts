@@ -12,4 +12,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "Paco"
-include(":app")
+include(":app", ":blehid", ":wear")
