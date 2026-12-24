@@ -1,0 +1,87 @@
+subject = "Harry Houdini"
+died = 1926
+thesis = "Houdini's greatest trick was inventing Houdini. He built a myth about himself, then spent his last years destroying other people's myths."
+traps = ["Archives often mislabel photos of Hardeen as Houdini."]
+open_decisions = ["How hard episode 8 leans on the punch question, where the evidence is contested."]
+
+# `leads` are from memory and unverified. Research checks each one.
+
+[[episodes]]
+title = "Everything You Know About Houdini Is Wrong"
+hub = true
+leads = [
+  "Myth: he was born in Wisconsin",
+  "Myth: he died in the Water Torture Cell",
+  "Myth: he was killed by a punch",
+  "Myth: he was a magician above all",
+  "Myth: he believed in nothing",
+]
+
+[[episodes]]
+title = "Erik Weisz (1874-1899)"
+leads = [
+  "Born in Budapest in 1874, son of a rabbi",
+  "The family lived in poverty in New York",
+  "He took his stage name from Robert-Houdin",
+  "He met and married Bess",
+  "He worked in dime museums",
+  "Martin Beck advised him to keep only the escapes, in 1899",
+]
+
+[[episodes]]
+title = "The Handcuff King (1899-1908)"
+leads = [
+  "He escaped from handcuffs at Scotland Yard",
+  "The Mirror handcuff challenge",
+  "The German libel suit",
+  "His brother Hardeen worked as planted competition",
+]
+
+[[episodes]]
+title = "Raising the Stakes (1908-1918)"
+leads = [
+  "The Milk Can escape",
+  "The Water Torture Cell",
+  "The suspended straitjacket escape",
+  "The vanishing elephant",
+  "His 1910 flights in Australia",
+  "His mother died in 1913",
+]
+
+[[episodes]]
+title = "Killing His Idols"
+leads = [
+  "He wrote a book attacking Robert-Houdin",
+  "Harry Kellar was a father figure to him",
+  "His relationship with Howard Thurston",
+  "His failure in film",
+  "He performed a seance trick on Theodore Roosevelt",
+  "H. P. Lovecraft ghostwrote for him",
+  "Legend: he gave Buster Keaton his nickname",
+]
+
+[[episodes]]
+title = "Houdini vs. Conan Doyle"
+leads = [
+  "His friendship and falling-out with Arthur Conan Doyle",
+  "The 1922 Atlantic City seance with Lady Doyle",
+]
+
+[[episodes]]
+title = "The Ghostbuster"
+leads = [
+  "Margery and the Scientific American prize",
+  "Rose Mackenberg worked undercover as his investigator",
+  "His 1926 congressional testimony on fortune-telling",
+]
+
+[[episodes]]
+title = "Halloween, 1926"
+leads = [
+  "He was punched in Montreal",
+  "He performed and was hospitalised in Detroit",
+  "The medical record of his death on October 31, 1926",
+  "Bess held seances for ten years",
+  "The code message 'Rosabelle, believe'",
+  "The final seance attempt in 1936",
+]
